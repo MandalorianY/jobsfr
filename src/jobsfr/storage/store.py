@@ -523,7 +523,7 @@ class JobStore:
             """
         ).df()
 
-    def purge_excluded_offers(self) -> int:
+    def purge_excluded_offers(self, *, apply_archived_exclusions: bool = True) -> int:
         frame = self.conn.execute(
             """
             SELECT offer_id, dedupe_key, description_key, source, source_id, source_url, direct_url,
@@ -534,7 +534,7 @@ class JobStore:
         evidence = contract_observations(self.conn)
         if frame.empty and not evidence:
             return 0
-        excluded_urls = self.excluded_url_keys()
+        excluded_urls = self.excluded_url_keys() if apply_archived_exclusions else set()
         rejected = frame.apply(
             lambda row: (
                 _has_excluded_contract(row)

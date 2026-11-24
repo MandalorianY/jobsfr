@@ -361,6 +361,35 @@ def test_purged_description_only_contract_cannot_return_from_old_tracker(tmp_pat
         store.close()
 
 
+def test_export_keeps_status_on_current_url_without_restoring_purged_rows() -> None:
+    from jobsfr.export.tracker import _merge_existing_tracker_rows
+
+    current = pd.DataFrame(
+        [
+            {"Lien": "https://example.test/jobs/1", "Statut": "En Attente"},
+            {"Lien": "https://example.test/jobs/2", "Statut": "En Attente"},
+        ]
+    )
+    previous = pd.DataFrame(
+        [
+            {"Lien": "https://example.test/jobs/1", "Statut": "Postulé", "Contrat": "CDI"},
+            {"Lien": "https://example.test/jobs/2", "Statut": "Postulé", "Contrat": "Apprentissage"},
+            {"Lien": "https://example.test/jobs/3", "Statut": "Postulé", "Contrat": "CDI"},
+        ]
+    )
+
+    merged, hidden = _merge_existing_tracker_rows(
+        current,
+        previous,
+        filters=ListingFilters(),
+        excluded_urls={"example.test/jobs/1", "example.test/jobs/2", "example.test/jobs/3"},
+    )
+
+    assert list(merged["Lien"]) == list(current["Lien"])
+    assert list(merged["Statut"]) == ["Postulé", "En Attente"]
+    assert hidden.empty
+
+
 @pytest.mark.parametrize("filter_old_source", [False, True])
 def test_export_preserves_status_when_canonical_source_changes_without_restoring_duplicate(
     tmp_path: Path, filter_old_source: bool

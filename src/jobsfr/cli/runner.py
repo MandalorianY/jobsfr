@@ -219,7 +219,8 @@ def run(
             counts.update(custom_counts)
             _report_source_errors(custom_errors)
 
-        purged = store.purge_excluded_offers()
+        # Replay can restore old rows after their contract evidence has aged out.
+        purged = store.purge_excluded_offers(apply_archived_exclusions=replay_from is not None)
         if purged:
             counts["excluded_removed"] = purged
         outputs, total = export_job_formats(

@@ -120,8 +120,9 @@ def _merge_existing_tracker_rows(
         return current, previous
 
     current = current.copy()
+    current_row_keys = {key for _, row in current.iterrows() if (key := _tracker_row_key(row)) is not None}
     excluded = _tracker_url_aliases(excluded_urls or set())
-    previous = previous.loc[~previous.apply(lambda row: _tracker_row_excluded(row, excluded), axis=1)]
+    previous = previous.loc[~previous.apply(lambda row: _tracker_row_excluded(row, excluded, current_row_keys), axis=1)]
     if previous.empty:
         return current, previous
 
@@ -238,10 +239,11 @@ def _tracker_links_match(row: pd.Series, urls: set[str]) -> bool:
     )
 
 
-def _tracker_row_excluded(row: pd.Series, urls: set[str]) -> bool:
-    return _tracker_links_match(row, urls) or has_excluded_contract_signal(
-        row.get("Intitulé"), row.get("Contrat"), row.get("Description")
-    )
+def _tracker_row_excluded(row: pd.Series, urls: set[str], current_row_keys: set[str]) -> bool:
+    # A previous URL exclusion blocks historical rows, while an exact current row can keep its status.
+    return (
+        _tracker_row_key(row) not in current_row_keys and _tracker_links_match(row, urls)
+    ) or has_excluded_contract_signal(row.get("Intitulé"), row.get("Contrat"), row.get("Description"))
 
 
 def _tracker_row_allowed(

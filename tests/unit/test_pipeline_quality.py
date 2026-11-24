@@ -193,6 +193,7 @@ def test_provider_id_supersedes_contract_evidence_after_url_slug_changes(tmp_pat
 
 def test_replay_applies_retained_exclusions_to_existing_offers(tmp_path: Path) -> None:
     archive_path = tmp_path / "archive.duckdb"
+    rebuilt_path = tmp_path / "rebuilt.duckdb"
     apply_url = "https://employer.example/jobs/shared-123"
     offer = JobOffer(
         source="indeed",
@@ -210,10 +211,30 @@ def test_replay_applies_retained_exclusions_to_existing_offers(tmp_path: Path) -
         archive.purge_excluded_offers()
         archive.conn.execute("UPDATE offer_observations SET observed_at = now() - INTERVAL 91 DAY")
         archive.prune_observations()
-    with closing(JobStore(tmp_path / "rebuilt.duckdb")) as rebuilt:
+    with closing(JobStore(rebuilt_path)) as rebuilt:
         rebuilt.upsert_offer(offer)
         assert rebuilt.replay_observations(archive_path) == 0
-        assert rebuilt.purge_excluded_offers() == 1
+
+    profile = tmp_path / "test-profile.yaml"
+    profile.write_text("location_scope: {enabled: false}\nexport: {formats: [csv]}\n", encoding="utf-8")
+    output = tmp_path / "exports"
+    options = [
+        "--profile",
+        str(profile),
+        "--db",
+        str(rebuilt_path),
+        "--export-dir",
+        str(output),
+        "--log-file",
+        str(tmp_path / "run.jsonl"),
+    ]
+    result = CliRunner().invoke(app, ["export", *options])
+    assert result.exit_code == 0, result.output
+    assert pd.read_csv(output / "jobs_raw.csv")["source_url"].tolist() == [offer.source_url]
+
+    result = CliRunner().invoke(app, ["replay", "--archive", str(archive_path), *options])
+    assert result.exit_code == 0, result.output
+    with closing(JobStore(rebuilt_path)) as rebuilt:
         assert rebuilt.raw_dataframe().empty
         assert "employer.example/jobs/shared-123" in rebuilt.excluded_url_keys()
 
