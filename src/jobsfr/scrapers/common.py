@@ -10,7 +10,8 @@ from urllib.parse import urldefrag, urljoin, urlparse
 from bs4 import BeautifulSoup, Tag
 
 from jobsfr.config import SearchConfig
-from jobsfr.geography.scope import location_is_allowed, mentions_location_in_scope
+from jobsfr.geography.localities import job_posting_location
+from jobsfr.geography.scope import location_is_allowed, mentions_location_in_scope, offer_location
 from jobsfr.offers.dates import parse_posted_date
 from jobsfr.offers.filters import has_excluded_contract_signal
 from jobsfr.offers.models import JobOffer, OfferRejection
@@ -74,13 +75,15 @@ def offer_rejection(
         return "filters"
     if not check_location:
         return None
+    location = offer_location(offer.location, offer.description, config.location_scope, raw=offer.raw)
     if (
-        not offer.location
+        not location
         and allow_description_location
+        and config.location_scope.municipality_index is None
         and mentions_location_in_scope(offer.description, config.location_scope)
     ):
         return None
-    return None if location_is_allowed(offer.location, config.location_scope) else "location"
+    return None if location_is_allowed(location, config.location_scope) else "location"
 
 
 def absolutize(base_url: str, href: str | None) -> str | None:
@@ -194,19 +197,7 @@ def org_name(value: object) -> str | None:
 
 
 def job_location(value: object) -> str | None:
-    if isinstance(value, list):
-        return " / ".join(filter(None, [job_location(item) for item in value])) or None
-    if isinstance(value, dict):
-        address = value.get("address")
-        if isinstance(address, dict):
-            parts = [
-                address.get("addressLocality"),
-                address.get("addressRegion"),
-                address.get("addressCountry"),
-            ]
-            return clean_text(", ".join(str(part) for part in parts if part))
-        return clean_text(value.get("name"))
-    return clean_text(value)
+    return job_posting_location(value)
 
 
 class SearchHistory(Protocol):

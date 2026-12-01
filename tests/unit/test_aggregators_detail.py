@@ -58,7 +58,7 @@ def test_meteojob_placeholder_page_is_rejected() -> None:
         source_url="https://www.meteojob.com/jobs/55275233",
         direct_url=(
             "https://www.meteojob.com/candidat/offres/"
-            "offre-d-emploi-charge-de-communication-h-f-seilh-auvergne-rhone-alpes-secteur-associatif-benevolat-48193251"
+            "offre-d-emploi-charge-de-communication-h-f-seilh-occitanie-secteur-associatif-benevolat-48193251"
         ),
         title="Emploi Chargé de communication à Cugnaux",
         company="Meteojob",

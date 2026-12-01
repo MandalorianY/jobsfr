@@ -444,6 +444,26 @@ def test_location_override_routes_each_provider_and_admits_nearby_municipalities
         city = request.url.params.get("nom")
         region = request.url.params.get("codeRegion")
         requests.append((request.url.path, city or region))
+        if request.url.params.get("type") == "commune-actuelle,arrondissement-municipal":
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "nom": name,
+                        "code": code,
+                        "codeDepartement": department,
+                        "departement": {"code": department, "nom": department},
+                        "codeRegion": "11",
+                        "region": {"code": "11", "nom": "Île-de-France"},
+                        "centre": {"coordinates": coordinates},
+                    }
+                    for name, code, department, coordinates in (
+                        ("Paris", "75056", "75", [2.347, 48.8589]),
+                        ("Issy-les-Moulineaux", "92040", "92", [2.274, 48.824]),
+                        ("Versailles", "78646", "78", [2.130, 48.801]),
+                    )
+                ],
+            )
         if request.url.path == "/regions/11":
             return httpx.Response(200, json={"nom": "Île-de-France"})
         if region == "11":
@@ -503,7 +523,7 @@ def test_location_override_routes_each_provider_and_admits_nearby_municipalities
     requests.clear()
     config = search_regions.route_location_overrides(original)
 
-    assert requests == [("/communes", "Paris"), ("/regions/11", None), ("/communes", "11")]
+    assert requests == [("/communes", "Paris"), ("/regions/11", None), ("/communes", "11"), ("/communes", None)]
     requests.clear()
     assert search_regions.route_location_overrides(original) == config
 

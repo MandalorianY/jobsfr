@@ -106,6 +106,7 @@ def _merge_existing_tracker_rows(
     history: pd.DataFrame | None = None,
     location_allowed: Callable[[object | None], bool] | None = None,
     location_review: Callable[[object | None], bool] | None = None,
+    location_display: Callable[[object | None], str] | None = None,
     filters: ListingFilters,
     excluded_urls: set[str] | None = None,
     out_of_scope_urls: set[str] | None = None,
@@ -138,7 +139,10 @@ def _merge_existing_tracker_rows(
     hidden = previous.loc[~in_scope]
     previous = previous.loc[in_scope]
     previous = cast(
-        pd.DataFrame, previous.apply(_normalize_previous_tracker_row, axis=1, location_review=location_review)
+        pd.DataFrame,
+        previous.apply(
+            _normalize_previous_tracker_row, axis=1, location_review=location_review, location_display=location_display
+        ),
     )
     if not keep_reposts and "Statut" in previous:
         previous.loc[previous["Statut"].eq(REPOSTED_STATUS), "Statut"] = DEFAULT_STATUS
@@ -281,7 +285,9 @@ def _offer_location(row: pd.Series) -> str | None:
 
 
 def _normalize_previous_tracker_row(
-    row: pd.Series, location_review: Callable[[object | None], bool] | None = None
+    row: pd.Series,
+    location_review: Callable[[object | None], bool] | None = None,
+    location_display: Callable[[object | None], str] | None = None,
 ) -> pd.Series:
     status = row.get("Statut")
     if _is_blank(status) and _coerce_checkbox_value(row.get("Postulé")):
@@ -292,7 +298,7 @@ def _normalize_previous_tracker_row(
     if "Rejeté" in normalized.index:
         normalized["Rejeté"] = _coerce_checkbox_value(normalized.get("Rejeté"))
     if "Lieu" in normalized.index:
-        normalized["Lieu"] = _tracker_town(normalized.get("Lieu"), location_review)
+        normalized["Lieu"] = _tracker_town(normalized.get("Lieu"), location_review, location_display)
     if "Publié le" in normalized.index:
         normalized["Publié le"] = _date_value(normalized.get("Publié le"))
     if "Contrat" in normalized.index:
@@ -409,6 +415,7 @@ def _localized_job_tracker(
     repair_fields_by_source: dict[str, bool] | None = None,
     direct_links_enabled_by_source: dict[str, bool] | None = None,
     location_review: Callable[[object | None], bool] | None = None,
+    location_display: Callable[[object | None], str] | None = None,
 ) -> pd.DataFrame:
     records: list[dict[str, object]] = []
     repair_fields_by_source = repair_fields_by_source or {}
@@ -443,7 +450,9 @@ def _localized_job_tracker(
                 "Autres liens": _compact_links(row.get("all_source_links"), row.get("all_direct_links")),
                 "Intitulé": title,
                 "Entreprise": company,
-                "Lieu": _tracker_town(location, location_review),
+                "Lieu": _tracker_town(
+                    row.get("location") if location_display else location, location_review, location_display
+                ),
                 "Contrat": contract if isinstance(contract, str) else contract_evidence(row.get)[1],
                 "Télétravail": _remote_fr(row.get("is_remote")),
                 "Salaire min (€ annuel)": salary_min,
@@ -528,7 +537,13 @@ def _remote_fr(value: object) -> str:
     return ""
 
 
-def _tracker_town(value: object | None, location_review: Callable[[object | None], bool] | None) -> str:
+def _tracker_town(
+    value: object | None,
+    location_review: Callable[[object | None], bool] | None,
+    location_display: Callable[[object | None], str] | None,
+) -> str:
+    if location_display is not None:
+        return location_display(value) or clean_text(value) or ""
     if location_review is not None and location_review(value):
         return clean_text(value) or ""
     return _town_fr(value)

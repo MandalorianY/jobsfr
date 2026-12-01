@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from contextlib import closing
 from dataclasses import replace
 from datetime import datetime
@@ -239,7 +240,10 @@ def test_replay_applies_retained_exclusions_to_existing_offers(tmp_path: Path) -
         assert "employer.example/jobs/shared-123" in rebuilt.excluded_url_keys()
 
 
-def test_export_from_rebuilt_database_uses_replayed_scope(tmp_path: Path, toulouse_scope: LocationScopeConfig) -> None:
+@pytest.mark.parametrize("use_municipality_cache", [False, True])
+def test_export_from_rebuilt_database_uses_replayed_scope(
+    tmp_path: Path, toulouse_scope: LocationScopeConfig, use_municipality_cache: bool
+) -> None:
     archive_path = tmp_path / "archive" / "jobs.duckdb"
     rebuild_path = tmp_path / "rebuilt" / "jobs.duckdb"
     profile = tmp_path / "toulouse.yaml"
@@ -253,14 +257,34 @@ def test_export_from_rebuilt_database_uses_replayed_scope(tmp_path: Path, toulou
                 JobOffer(
                     source="indeed",
                     source_url=f"https://indeed.example/jobs/{index}",
-                    location=city,
+                    location="Toulouse Métropole" if use_municipality_cache and city == "Toulouse" else city,
                     title="Example coordinator",
                     company="Example employer",
                     employment_type="CDI",
+                    description=f"Lieu du poste : {city}. Coordonnez la communication.",
                 )
             )
     config = SearchConfig(_profile=profile, paths={"database_path": archive_path})
     save_location_scope(config, toulouse_scope)
+    if use_municipality_cache:
+        cache = archive_path.parent / ".geography" / "municipalities-v1.json"
+        cache.parent.mkdir()
+        cache.write_text(
+            json.dumps(
+                [
+                    {
+                        "nom": "Toulouse",
+                        "code": "31555",
+                        "codeDepartement": "31",
+                        "departement": {"code": "31", "nom": "Haute-Garonne"},
+                        "codeRegion": "76",
+                        "region": {"code": "76", "nom": "Occitanie"},
+                        "centre": {"coordinates": [1.4328, 43.6007]},
+                    }
+                ]
+            ),
+            encoding="utf-8",
+        )
     output = tmp_path / "exports"
     common = [
         "--profile",

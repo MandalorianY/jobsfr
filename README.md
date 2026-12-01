@@ -104,8 +104,9 @@ distance_km: 10
 # Default contract filters skip stage, alternance, and apprentissage.
 ```
 
-To exclude employers by type, list one or more of `esn`, `recruitment_agency`,
-and `temporary_staffing` under `filters.company.exclude.types`. Online scrapes
+To exclude employers by type, list the desired types under
+`filters.company.exclude.types`. Use `esn` for IT services firms and
+`consulting_advisory` for consulting and audit firms. Online scrapes
 with the filter enabled check for catalog updates at most once every 24 hours,
 so you can pick up new classifications between scraper releases. See the
 [employer-type filter guide](docs/configuration.md#excluding-employer-types)

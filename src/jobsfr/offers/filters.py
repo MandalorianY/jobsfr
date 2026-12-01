@@ -21,6 +21,7 @@ from pydantic import (
 )
 
 from jobsfr.catalogs.company_types import CompanyCatalog, has_company_type
+from jobsfr.geography.municipalities import MunicipalityIndex
 from jobsfr.offers.dates import parse_posted_date
 from jobsfr.offers.salary import salary_bounds
 from jobsfr.offers.text import literal_term_pattern, normalize_match_text
@@ -153,9 +154,10 @@ class CompanyFilter(BaseModel):
     include: tuple[TextRule, ...] = ()
     exclude: CompanyExclusions = Field(default_factory=CompanyExclusions)
     _catalog: CompanyCatalog | None = PrivateAttr(None)
+    _municipalities: MunicipalityIndex | None = PrivateAttr(None)
 
     def allows(self, value: object) -> bool:
-        return not has_company_type(value, self.exclude.types, self._catalog) and _text_allows(
+        return not has_company_type(value, self.exclude.types, self._catalog, self._municipalities) and _text_allows(
             value, self.include, self.exclude.names
         )
 
@@ -245,6 +247,10 @@ class ListingFilters(OfferFields):
         for company in filters._company_filters():
             company._catalog = catalog
         return filters
+
+    def set_company_locations(self, municipalities: MunicipalityIndex) -> None:
+        for company in self._company_filters():
+            company._municipalities = municipalities
 
     def allows(self, get: Callable[[str], object]) -> bool:
         source = get("source")

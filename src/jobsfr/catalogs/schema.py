@@ -12,6 +12,7 @@ class CompanyCatalogSchema(pa.DataFrameModel):
     company: Series[str]
     type: Series[str] = pa.Field(str_matches=r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*\Z")
     sources: Series[str] = pa.Field(str_matches=r"https?://[^\s|]+(?: \| https?://[^\s|]+)*\Z")
+    aliases: Series[str] | None = pa.Field(nullable=True)
 
     class Config(BaseConfig):
         strict = True

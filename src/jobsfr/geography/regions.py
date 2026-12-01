@@ -13,7 +13,8 @@ from pydantic import BaseModel
 
 from jobsfr.config import SearchConfig
 from jobsfr.config.settings import LocationCenterConfig, LocationScopeConfig, SiteLocationConfig
-from jobsfr.geography.scope import coordinates_are_in_scope, normalize_location_text
+from jobsfr.geography.municipalities import load_municipality_index, normalize_location_text
+from jobsfr.geography.scope import coordinates_are_in_scope
 from jobsfr.offers.text import normalize_text
 from jobsfr.runtime.files import write_text_atomically
 
@@ -63,6 +64,11 @@ def route_location_overrides(
             if region is None:
                 return config
             regions[code] = region
+        municipality_index = (
+            load_municipality_index(cache_dir, client, write_cache=write_cache)
+            if config.location_scope.enabled or config.company_catalog_revision
+            else None
+        )
 
     centers = tuple(town.center for town in municipalities.values())
     cities = [center.name for center in centers]
@@ -99,8 +105,9 @@ def route_location_overrides(
         update={
             "city_coordinates": coordinates,
             "region_names": tuple(region.name for region in regions.values()),
+            "municipality_index": municipality_index,
             "known_city_names": _known_city_names(cache_dir, regions, scope.city_aliases)
-            if scope.include_unrecognized
+            if scope.include_unrecognized and municipality_index is None
             else frozenset(),
         }
     )
@@ -155,7 +162,12 @@ def load_location_scope(config: SearchConfig, database: Path, *, warn: bool = Tr
         cached_scope = route_location_overrides(cache_config, write_cache=False, cache_only=True).location_scope
         if resolved is None or cached_scope.centers:
             return cached_scope
-    resolved = resolved.model_copy(update={"include_unrecognized": scope.include_unrecognized})
+    resolved = resolved.model_copy(
+        update={
+            "include_unrecognized": scope.include_unrecognized,
+            "municipality_index": load_municipality_index(database.parent / ".geography"),
+        }
+    )
     if not resolved.centers or resolved.region_names:
         return resolved
     cache_dir = database.parent / ".geography"

@@ -40,3 +40,4 @@ trouve-un-travail/
 config.local.yaml
 src/jobsfr/config/*.local.yaml
 /deploy/README.local.md
+browser-extension/*

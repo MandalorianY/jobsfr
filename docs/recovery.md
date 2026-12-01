@@ -9,9 +9,10 @@ Replay can recover archived offers that now match a wider title, company, or
 location filter. The archive contains offers that reached normalization within
 the original search limits. Earlier versions archived only accepted offers.
 Replay saves the resolved geographic scope for later exports from the rebuilt
-database. Contract exclusions carry over and apply to rows already in that
-database. A fresh, accepted scrape of the same source listing can supersede
-earlier contract evidence.
+database. If the destination lacks a usable municipality cache, replay copies
+the archive's cached directory when available. Contract exclusions carry over
+and apply to rows already in the rebuilt database. A fresh, accepted scrape of
+the same source listing can supersede earlier contract evidence.
 Replay reads separate archives in read-only mode. Use an archive created or
 opened for a normal run by the current version.
 

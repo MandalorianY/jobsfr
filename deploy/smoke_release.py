@@ -52,7 +52,7 @@ def smoke(command: list[str], workspace: Path) -> None:
                 source="example",
                 source_url="https://example.test/jobs/2",
                 title=example,
-                company="Capgemini",
+                company="Capgemini Canada",
                 employment_type="CDI",
             )
         )

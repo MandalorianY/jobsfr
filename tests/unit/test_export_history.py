@@ -263,10 +263,10 @@ def test_export_does_not_retain_existing_rows_rejected_by_location_scope(
         old_store.upsert_offer(
             JobOffer(
                 source="indeed",
-                source_url="https://indeed.example/jobs/thiers",
+                source_url="https://indeed.example/jobs/montauban",
                 title="Example manager",
                 company="Example",
-                location="Thiers, Auvergne-Rhône-Alpes, France",
+                location="Montauban, Occitanie, France",
             )
         )
         export_job_formats(old_store, export_dir, formats=("xlsx", "csv"))

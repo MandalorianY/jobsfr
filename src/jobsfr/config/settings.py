@@ -40,6 +40,7 @@ from jobsfr.config.source_names import AGGREGATORS_SOURCE, JOBSPY_SITES, WTTJ_SO
 from jobsfr.config.user_paths import user_config_dir, user_data_dir, user_export_dir, user_log_dir
 from jobsfr.config.yaml_settings import read_yaml_settings
 from jobsfr.export.tracker import DEFAULT_LOCALIZED_TRACKER_COLUMNS, validate_tracker_columns
+from jobsfr.geography.municipalities import MunicipalityIndex, load_municipality_index
 from jobsfr.offers.filters import ListingFilters
 
 PACKAGE_CONFIG_DIR = Path(__file__).resolve().parent
@@ -176,6 +177,7 @@ class LocationScopeConfig(_ConfigSection):
     city_aliases: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     region_names: tuple[str, ...] = ()
     known_city_names: frozenset[str] = Field(default_factory=frozenset, exclude=True)
+    municipality_index: MunicipalityIndex | None = Field(default=None, exclude=True, repr=False)
 
 
 class SiteLocationConfig(_ConfigSection):
@@ -383,6 +385,8 @@ class Settings(BaseSettings):
                 self.database_path, self.company_catalog_path, refresh=_refresh_company_catalog
             )
             self.filters = self.filters.with_company_catalog(catalog)
+            if (index := load_municipality_index(self.database_path.parent / ".geography")) is not None:
+                self.filters.set_company_locations(index)
         except ValueError as exc:
             raise ValidationError.from_exception_data(
                 type(self).__name__,

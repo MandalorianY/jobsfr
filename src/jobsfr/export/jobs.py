@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 from shutil import copy2
 from tempfile import TemporaryDirectory
@@ -24,11 +25,12 @@ from jobsfr.export.tracker import (
     _sort_tracker_for_export,
 )
 from jobsfr.export.xlsx import read_xlsx_tracker, write_xlsx
+from jobsfr.geography.scope import location_label, offer_location
 from jobsfr.offers.filters import ListingFilters, has_excluded_contract_signal
 from jobsfr.offers.text import offer_link_keys
 
 if TYPE_CHECKING:
-    from jobsfr.config.settings import ExportFormat
+    from jobsfr.config.settings import ExportFormat, LocationScopeConfig
     from jobsfr.storage import JobStore
 
 log = structlog.get_logger(__name__)
@@ -65,6 +67,7 @@ def export_job_formats(
     filters: ListingFilters | None = None,
     location_allowed: Callable[[object | None], bool] | None = None,
     location_review: Callable[[object | None], bool] | None = None,
+    location_scope: LocationScopeConfig | None = None,
 ) -> tuple[tuple[Path, ...], int]:
     if not formats or len(set(formats)) != len(formats):
         raise ValueError("Choose one or more distinct export formats.")
@@ -73,25 +76,40 @@ def export_job_formats(
 
     filters = filters or ListingFilters()
 
+    raw = store.raw_dataframe()
+    location_display = None
+    locations = {}
+    if location_scope is not None and location_scope.municipality_index is not None:
+        location_display = partial(location_label, scope=location_scope)
+        locations = {
+            (row["source"], row["source_url"]): offer_location(
+                _offer_location(row), row.get("description"), location_scope, raw=row.get("raw_json")
+            )
+            for _, row in raw.iterrows()
+        }
+
+    def candidate_location(row: pd.Series) -> str | None:
+        key = (row.get("best_source") or row.get("source"), row.get("best_source_url") or row.get("source_url"))
+        return locations[key] if key in locations else _offer_location(row)
+
     canonical = _excel_safe(
         store.canonical_dataframe(
             allows=lambda row: filters.allows(row.get),
-            candidate_allowed=(lambda row: location_allowed(_offer_location(row))) if location_allowed else None,
+            candidate_allowed=(lambda row: location_allowed(candidate_location(row))) if location_allowed else None,
             exclude_contracts=True,
             keep_reposts=keep_reposts,
         )
     )
-    raw = store.raw_dataframe()
     excluded_urls = store.excluded_url_keys()
     out_of_scope_urls = set()
     for _, row in raw.iterrows():
         if has_excluded_contract_signal(row.get("title"), row.get("employment_type"), row.get("description")):
             excluded_urls.update(offer_link_keys(row.get("source_url"), row.get("direct_url")))
-        if not filters.allows(row.get) or (location_allowed and not location_allowed(_offer_location(row))):
+        if not filters.allows(row.get) or (location_allowed and not location_allowed(candidate_location(row))):
             out_of_scope_urls.update(offer_link_keys(row.get("source_url"), row.get("direct_url")))
     raw = _excel_safe(raw.drop(columns=["company_description", "raw_json", "currency"]))
     if not canonical.empty:
-        canonical["location"] = canonical.apply(_offer_location, axis=1)
+        canonical["location"] = canonical.apply(candidate_location, axis=1)
     columns = tuple(excel_columns or DEFAULT_LOCALIZED_TRACKER_COLUMNS)
     if keep_reposts and cast("pd.Series", canonical["is_repost"]).any():
         columns = (*(column for column in ("Statut", "Lien") if column not in columns), *columns)
@@ -102,6 +120,7 @@ def export_job_formats(
             repair_fields_by_source=repair_fields_by_source,
             direct_links_enabled_by_source=direct_links_enabled_by_source,
             location_review=location_review,
+            location_display=location_display,
         ),
         columns,
     )
@@ -115,6 +134,7 @@ def export_job_formats(
         history=read_tracker(history_path) if has_history else None,
         location_allowed=location_allowed,
         location_review=location_review,
+        location_display=location_display,
         filters=filters,
         excluded_urls=excluded_urls,
         out_of_scope_urls=out_of_scope_urls - current_link_keys,

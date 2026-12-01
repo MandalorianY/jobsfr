@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 
 import pandas as pd
 
-from jobsfr.geography.scope import normalize_location_text
+from jobsfr.geography.municipalities import normalize_location_text
 from jobsfr.offers.contracts import contract_evidence
 from jobsfr.offers.salary import salary_bounds
 from jobsfr.offers.text import (

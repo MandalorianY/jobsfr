@@ -7,12 +7,102 @@ from typer.testing import CliRunner
 
 from jobsfr import cli
 from jobsfr.catalogs import updates as catalog_updates
-from jobsfr.catalogs.company_types import bundled_company_catalog
+from jobsfr.catalogs.company_types import (
+    COMPANY_TYPES_PATH,
+    bundled_company_catalog,
+    has_company_type,
+    parse_company_catalog,
+)
 from jobsfr.cli import runner as cli_run
 from jobsfr.config import SearchConfig
+from jobsfr.geography.municipalities import Municipality, MunicipalityIndex
 from jobsfr.storage import JobStore
 
 CSV = "company,type,sources\nExample Portage,portage_salarial,https://example.test\n"
+
+
+@pytest.fixture
+def employer_municipalities() -> MunicipalityIndex:
+    town = Municipality("42218", "Saint-Étienne", "42", "84", (45.44, 4.38))
+    suburb = Municipality("93051", "Noisy-le-Grand", "93", "11", (48.85, 2.55))
+    return MunicipalityIndex(
+        names={"saint etienne": frozenset({town}), "noisy le grand": frozenset({suburb})},
+        postcodes={},
+        departments={"loire": "42"},
+        regions={},
+    )
+
+
+def test_company_types_match_locations_from_shared_geography(employer_municipalities: MunicipalityIndex) -> None:
+    catalog = parse_company_catalog(
+        CSV
+        + "Example School,private_school,https://example.test\n"
+        + "Example Agency,recruitment_agency,https://example.test\n"
+        + "Example Agency France,temporary_staffing,https://example.test\n"
+    )
+    for label, kind in (
+        ("Example Portage – St-Étienne 2 (France) SAS", "portage_salarial"),
+        ("Example Portage Cameroun", "portage_salarial"),
+        ("Example Agency (Noisy)", "recruitment_agency"),
+        ("Example Agency France", "temporary_staffing"),
+        ("Example School - Campus de Sophia Antipolis", "private_school"),
+    ):
+        assert has_company_type(label, (kind,), catalog, employer_municipalities)
+    assert not has_company_type("Example Agency France", ("recruitment_agency",), catalog, employer_municipalities)
+    assert not has_company_type("Example Agency Office Solutions", ("recruitment_agency",), catalog)
+
+
+def test_corroborated_esn_brand_matches_location_suffixes_and_short_typos() -> None:
+    catalog = parse_company_catalog(
+        "company,type,sources\nAlten,esn,https://www.alten.com/country/france/\n"
+        "AKTEA,sirene_it_services,https://annuaire-entreprises.data.gouv.fr/entreprise/485221212\n"
+        "Smile,esn,https://example.test/catalog\n"
+        "Example Consulting,esn,https://annuaire-entreprises.data.gouv.fr/entreprise/123456789\n"
+        "Example Consulting Lyon,esn,https://annuaire-entreprises.data.gouv.fr/entreprise/123456789\n"
+    )
+    for brand in ("alten toulouse", "alten lille", "alten france", "alten canada", "akten", "akten lille"):
+        assert catalog.match_types(brand) == {"esn"}
+    assert catalog.match_types("example consulting belgium") == {"esn"}
+    assert catalog.match_types("aktea") == {"sirene_it_services"}
+    for unrelated in ("altenberg hospital", "hospital alten", "smile dental"):
+        assert not catalog.match_types(unrelated)
+    assert has_company_type("WOLSOME", ("esn",))
+
+
+def test_catalog_filters_consulting_and_it_services_independently() -> None:
+    def exclude(*types: str) -> SearchConfig:
+        return SearchConfig(
+            company_catalog_path=COMPANY_TYPES_PATH,
+            filters={"company": {"exclude": {"types": types}}},
+        )
+
+    consulting = exclude("consulting_advisory").filters.company
+    it_services = exclude("esn", "sirene_it_services").filters.company
+    for label in (
+        "Accenture France",
+        "Deloitte & Associés",
+        "KPMG Advisory SAS",
+        "PwC Advisory",
+        "EY-Parthenon",
+        "Sia Lyon",
+        "Wavestone",
+        "Capgemini Invent Toulouse",
+        "Sopra Steria Next France",
+        "Talan Consulting Toulouse",
+    ):
+        assert not consulting.allows(label), label
+        assert it_services.allows(label), label
+
+    for label in (
+        "Accenture Technology Solutions Lyon",
+        "BDO Software and Services Lyon",
+        "Capgemini Toulouse",
+        "Sopra Steria",
+        "Talan",
+        "Wolsome",
+    ):
+        assert consulting.allows(label), label
+        assert not it_services.allows(label), label
 
 
 def test_catalog_refresh_reuses_last_valid_snapshot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -52,6 +142,21 @@ def test_catalog_refresh_reuses_last_valid_snapshot(monkeypatch: pytest.MonkeyPa
     assert requested_etags == [None, '"abc"', '"abc"', '"def"']
 
 
+@pytest.mark.parametrize(
+    ("aliases", "error"),
+    [
+        ("Élan Conseil | ...", "empty or unusable alias"),
+        ("Élan Conseil | Example Portage SAS", "Duplicate employer name or alias"),
+        ("Élan Conseil | Elan Conseil SARL", "Duplicate employer name or alias"),
+    ],
+)
+def test_catalog_rejects_unusable_and_duplicate_aliases(aliases: str, error: str) -> None:
+    with pytest.raises(ValueError, match=error):
+        parse_company_catalog(
+            f"company,type,sources,aliases\nExample Portage,portage_salarial,https://example.test,{aliases}\n"
+        )
+
+
 def test_unavailable_catalog_uses_bundled_snapshot_and_backs_off(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -77,22 +182,34 @@ def test_pinned_catalog_stays_local(monkeypatch: pytest.MonkeyPatch, tmp_path: P
 
     monkeypatch.setattr(catalog_updates.httpx, "get", forbidden)
     pinned = tmp_path / "catalog.csv"
-    pinned.write_text(CSV, encoding="utf-8")
+    pinned.write_text(
+        "company,type,sources,aliases\n"
+        "Example Portage,portage_salarial,https://example.test,Élan Conseil | Portage Express\n"
+        "Other Portage,portage_salarial,https://example.test,\n",
+        encoding="utf-8",
+    )
     config = SearchConfig(
         _refresh_company_catalog=True,
         company_catalog_path=pinned,
         filters={"company": {"exclude": {"types": ["portage_salarial"]}}},
     )
     assert not config.filters.company.allows("Example Portage SAS")
+    assert not config.filters.company.allows("Elan Conseil SARL")
+    assert not config.filters.company.allows("Portage Express")
+    assert not config.filters.company.allows("Other Portage")
+    assert not config.filters.company.allows("Elan Conseil France")
+    assert config.filters.company.allows("Elan Conseil Studio")
     assert config.company_catalog_revision
 
 
-def test_online_cli_refreshes_before_validating_types(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_online_cli_refreshes_before_validating_types(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, employer_municipalities: MunicipalityIndex
+) -> None:
     def get(url: str, *, headers: dict[str, str], timeout: float) -> httpx.Response:
         return httpx.Response(200, text=CSV, request=httpx.Request("GET", url))
 
     def scrape(config: SearchConfig, store: JobStore, *, progress: cli_run.ProgressReporter) -> dict[str, int]:
-        offer = {"title": "Example coordinator", "company": "Example Portage", "source": "indeed"}
+        offer = {"title": "Example coordinator", "company": "Example Portage St-Étienne", "source": "indeed"}
         assert not config.filters.allows(offer.get)
         offer["source"] = "linkedin"
         assert config.filters.allows(offer.get)
@@ -100,7 +217,12 @@ def test_online_cli_refreshes_before_validating_types(monkeypatch: pytest.Monkey
         return {}
 
     monkeypatch.setattr(catalog_updates.httpx, "get", get)
-    monkeypatch.setattr(cli_run, "route_location_overrides", lambda config, **kwargs: config)
+
+    def route(config: SearchConfig, *, write_cache: bool) -> SearchConfig:
+        scope = config.location_scope.model_copy(update={"municipality_index": employer_municipalities})
+        return config.model_copy(update={"location_scope": scope})
+
+    monkeypatch.setattr(cli_run, "route_location_overrides", route)
     monkeypatch.setattr(cli_run, "scrape_jobspy_sources", scrape)
     profile = tmp_path / "profile.yaml"
     profile.write_text(

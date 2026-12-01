@@ -184,7 +184,11 @@ def test_company_types_filter_saved_offers_and_tracker_history(tmp_path: Path) -
     profile.write_text(base_profile + title_filter + company_filter, encoding="utf-8")
     store = JobStore(database)
     try:
-        for slug, company in (("blocked", "Néosoft S.A.S."), ("kept", "Néosoft Studio")):
+        for slug, company in (
+            ("blocked", "Néosoft S.A.S."),
+            ("branch", "Néosoft Studio"),
+            ("kept", "Néosoftique Studio"),
+        ):
             store.upsert_offer(
                 JobOffer(
                     source="example",
@@ -218,8 +222,8 @@ def test_company_types_filter_saved_offers_and_tracker_history(tmp_path: Path) -
     workbook = load_workbook(tmp_path / "jobs.xlsx")
     try:
         assert workbook["Offres"].max_row == 2
-        assert workbook["Offres"]["C2"].value == "Néosoft Studio"
-        assert workbook["Données brutes"].max_row == 3
+        assert workbook["Offres"]["C2"].value == "Néosoftique Studio"
+        assert workbook["Données brutes"].max_row == 4
     finally:
         workbook.close()
 

@@ -33,6 +33,7 @@ from jobsfr.config import SearchConfig
 from jobsfr.config.settings import SearchSetupRequired, _leaf_values, default_dotenv_path, yaml_config_files
 from jobsfr.export import export_job_formats, export_paths
 from jobsfr.export.jobs import TRACKER_HISTORY_FILENAME
+from jobsfr.geography.municipalities import restore_municipality_index
 from jobsfr.geography.regions import load_location_scope, route_location_overrides, save_location_scope
 from jobsfr.geography.scope import location_is_allowed, location_needs_review
 from jobsfr.runtime.logging import DEFAULT_LOG_LEVEL, LogLevel, configure_logging
@@ -159,6 +160,16 @@ def run(
             replay_from=replay_from,
             reroute=live_search,
         )
+        scope = config.location_scope
+        municipality_index = scope.municipality_index
+        if replay_from is not None and (scope.centers or config.company_catalog_revision):
+            municipality_index = restore_municipality_index(
+                config.database_path.parent / ".geography", replay_from.parent / ".geography"
+            )
+            if scope.enabled and scope.centers:
+                scope.municipality_index = municipality_index
+        if config.company_catalog_revision and municipality_index is not None:
+            config.filters.set_company_locations(municipality_index)
         if live_search:
             save_location_scope(unrouted_config, config.location_scope)
         elif (
@@ -236,6 +247,7 @@ def run(
             location_review=(lambda location: location_needs_review(location, config.location_scope))
             if location_allowed and config.location_scope.include_unrecognized
             else None,
+            location_scope=config.location_scope,
             formats=config.export.formats,
         )
         print_export_summary(counts, total, outputs)
